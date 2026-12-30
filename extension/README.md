@@ -4,6 +4,8 @@ A tiny foreman who lives in your side bar and shows what Claude Code is doing.
 
 One look at the panel tells you whether Claude is still working, is waiting for your answer, or is done.
 
+![Handy walks, welds, gets helpers, waves a red flag and finishes the job](https://raw.githubusercontent.com/Iroh2000/handy/main/reklama/handy.gif)
+
 | Claude Code | Handy |
 |---|---|
 | is working | walks around, digs, welds, types, reads |
@@ -13,6 +15,10 @@ One look at the panel tells you whether Claude is still working, is waiting for 
 | was stopped by you, or is idle | takes a nap |
 
 Every open session gets its own foreman with the name of its project folder.
+
+| Working | With helpers | Waiting for you | Done |
+|---|---|---|---|
+| ![Handy types on a laptop](https://raw.githubusercontent.com/Iroh2000/handy/main/reklama/working.webp) | ![Three small helpers around Handy](https://raw.githubusercontent.com/Iroh2000/handy/main/reklama/helpers.webp) | ![Handy waits for an answer](https://raw.githubusercontent.com/Iroh2000/handy/main/reklama/waiting.webp) | ![Handy has finished](https://raw.githubusercontent.com/Iroh2000/handy/main/reklama/done.webp) |
 
 ## Getting started
 
@@ -38,6 +44,7 @@ Run **Handy: Disconnect from Claude Code** from the Command Palette to remove th
 
 - Noticing that you pressed Esc or Stop needs Claude Code 2.1.335 or later. With older versions Handy falls asleep after about 20 minutes.
 - Handy has been tried on Windows. macOS and Linux support is included but not tested yet.
+- Something wrong or unclear? [Tell us on GitHub](https://github.com/Iroh2000/handy/issues).
 
 ## License
 

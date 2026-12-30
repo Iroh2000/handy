@@ -29,9 +29,18 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 <Description xml:space="preserve">{description}</Description>
 <Tags>{tags}</Tags>
 <Categories>{categories}</Categories>
+<GalleryFlags>Public</GalleryFlags>
 <Properties>
 <Property Id="Microsoft.VisualStudio.Code.Engine" Value={engine}/>
 <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value={kind}/>
+<Property Id="Microsoft.VisualStudio.Services.Links.Source" Value={repo}/>
+<Property Id="Microsoft.VisualStudio.Services.Links.GitHub" Value={repo}/>
+<Property Id="Microsoft.VisualStudio.Services.Links.Support" Value={bugs}/>
+<Property Id="Microsoft.VisualStudio.Services.Links.Learn" Value={home}/>
+<Property Id="Microsoft.VisualStudio.Services.Branding.Color" Value={color}/>
+<Property Id="Microsoft.VisualStudio.Services.Branding.Theme" Value={theme}/>
+<Property Id="Microsoft.VisualStudio.Services.GitHubFlavoredMarkdown" Value="true"/>
+<Property Id="Microsoft.VisualStudio.Services.Content.Pricing" Value="Free"/>
 </Properties>
 <License>extension/LICENSE.txt</License>
 <Icon>extension/media/icon.png</Icon>
@@ -75,12 +84,14 @@ def icon():
 
 
 def pack():
-    with open(os.path.join(SRC, "package.json"), encoding="utf-8") as f:
+    with open(os.path.join(OUT, "package.json"), encoding="utf-8") as f:
         p = json.load(f)
     manifest = MANIFEST.format(name=quoteattr(p["name"]), version=quoteattr(p["version"]), publisher=quoteattr(p["publisher"]),
                                title=escape(p["displayName"]), description=escape(p["description"]),
                                tags=escape(",".join(p["keywords"])), categories=escape(",".join(p["categories"])),
-                               engine=quoteattr(p["engines"]["vscode"]), kind=quoteattr(",".join(p["extensionKind"])))
+                               engine=quoteattr(p["engines"]["vscode"]), kind=quoteattr(",".join(p["extensionKind"])), repo=quoteattr(p["repository"]["url"]),
+                               bugs=quoteattr(p["bugs"]["url"]), home=quoteattr(p["homepage"]),
+                               color=quoteattr(p["galleryBanner"]["color"]), theme=quoteattr(p["galleryBanner"]["theme"]))
     types = "".join(f'<Default Extension=".{k}" ContentType="{v}"/>' for k, v in TYPES.items())
     types = f'<?xml version="1.0" encoding="utf-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">{types}</Types>'
     vsix = os.path.join(BUILD, f"{p['name']}-{p['version']}{'-lichnaya' if MINE else ''}.vsix")
@@ -104,6 +115,11 @@ if __name__ == "__main__":
     shutil.copytree(SRC, OUT)
     if MINE:
         shutil.copyfile(os.path.join(HERE, "lichnoe", "limits.js"), os.path.join(OUT, "src", "limits.js"))
+        with open(os.path.join(OUT, "package.json"), encoding="utf-8") as f:
+            own = json.load(f)
+        own["publisher"] = "handy-dev"                                   # другой издатель: Marketplace не заменит личную сборку общей
+        with open(os.path.join(OUT, "package.json"), "w", encoding="utf-8") as f:
+            json.dump(own, f, indent=2, ensure_ascii=False)
     for folder, _, files in os.walk(OUT):                                # токен не должен попасть в пакет для всех
         for f in files:
             if not MINE and f.endswith((".js", ".json")):

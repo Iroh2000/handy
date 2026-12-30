@@ -10,12 +10,15 @@ A tiny foreman who lives in the VS Code side bar and shows what Claude Code is d
 
 ## Install
 
-Handy is not in the Marketplace yet. You need VS Code and Claude Code, nothing else.
+**[Get Handy from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Iroh2000.handy)**
 
-1. Download `handy-<version>.vsix` from the [latest release](https://github.com/Iroh2000/handy/releases/latest).
-2. In VS Code open **Extensions**, press **…** at the top and choose **Install from VSIX…**.
-3. Open the Handy view (the hard hat icon), press **Connect to Claude Code** and confirm.
-4. Send Claude Code a message. If Handy keeps sleeping, start a new session.
+You need VS Code and Claude Code, nothing else.
+
+1. Press **Install** on the Marketplace page, or search for `Iroh2000.handy` in the **Extensions** view of VS Code.
+2. Open the Handy view (the hard hat icon), press **Connect to Claude Code** and confirm.
+3. Send Claude Code a message. If Handy keeps sleeping, start a new session.
+
+Without the Marketplace: download the `.vsix` file from the [latest release](https://github.com/Iroh2000/handy/releases/latest), then in **Extensions** press **…** and choose **Install from VSIX…**.
 
 Tried on Windows. macOS and Linux support is included but not tested yet: [reports are welcome](https://github.com/Iroh2000/handy/issues).
 

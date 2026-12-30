@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<!-- Трассировка путей по сетке кубиков. Открывается из voxel.py, сам по себе не нужен. -->
+<meta charset="utf-8">
+<canvas id="c"></canvas>
+<script id="fs" type="x-shader">#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp usampler3D;
+uniform usampler3D vox, occ;
+uniform sampler2D pal, lights;
+uniform vec3 G, cam, skyTop, skyMid, skyLow, haze;
+uniform vec2 res;
+uniform float focal, horizon, hazeK, hazeFrom, wet, stars;
+uniform int frame, nLights, floorKind;
+out vec4 o;
+
+uint S;
+float rnd() { S = S * 747796405u + 2891336453u; uint w = ((S >> ((S >> 28u) + 4u)) ^ S) * 277803737u; return float((w >> 22u) ^ w) / 4294967296.0; }
+float h3(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float h2(vec2 p) { return h3(vec3(p, 7.3)); }
+float ns(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * ns(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
+
+bool trace(vec3 ro, vec3 rd, out float t, out vec3 n, out int m) {
+  rd = mix(rd, vec3(1e-6), lessThan(abs(rd), vec3(1e-6)));
+  vec3 inv = 1. / rd, a = -ro * inv, b = (G - ro) * inv, lo = min(a, b), up = step(0., rd);
+  float t0 = max(max(lo.x, lo.y), lo.z), t1 = min(min(max(a.x, b.x), max(a.y, b.y)), max(a.z, b.z));
+  if (t1 < max(t0, 0.)) return false;
+  t = max(t0, 0.) + 2e-3;
+  n = -sign(rd) * step(lo.yzx, lo) * step(lo.zxy, lo);
+  for (int i = 0; i < 700; i++) {
+    ivec3 v = ivec3(floor(ro + rd * t));
+    if (any(lessThan(v, ivec3(0))) || any(greaterThanEqual(v, ivec3(G)))) return false;
+    ivec3 q = v >> 3;
+    bool empty = texelFetch(occ, q, 0).r == 0u;
+    if (!empty) { m = int(texelFetch(vox, v, 0).r); if (m != 0) return true; }
+    vec3 te = empty ? (vec3(q * 8) + 8. * up - ro) * inv : (vec3(v) + up - ro) * inv;
+    float tt = min(min(te.x, te.y), te.z);
+    n = -sign(rd) * (tt == te.x ? vec3(1, 0, 0) : tt == te.y ? vec3(0, 1, 0) : vec3(0, 0, 1));
+    t = max(tt, t) + 2e-3;
+  }
+  return false;
+}
+
+vec3 sky(vec3 d, bool fine) {
+  float y = max(d.y, 0.);
+  vec3 c = mix(skyLow, skyMid, smoothstep(0., .22, y));
+  c = mix(c, skyTop, smoothstep(.12, .62, y));
+  if (fine) {
+    vec2 q = d.xy / max(d.z, .05);
+    float cl = smoothstep(.5, .78, fbm(q * vec2(3.2, 9.) + 3.1));
+    c = mix(c, skyLow * .75 + skyMid * .3, cl * .55 * smoothstep(.02, .15, y) * (1. - smoothstep(.3, .5, y)));
+    vec2 s = floor(q * 420.);
+    float r = h2(s);
+    if (r > .9982) c += stars * vec3(.8, .85, 1.) * (r - .9982) * 900. * smoothstep(.06, .3, y) * (1. - cl);
+  }
+  return c;
+}
+
+vec3 onb(vec3 n) { float a = 6.2831853 * rnd(), z = 2. * rnd() - 1., r = sqrt(1. - z * z); return normalize(n * 1.0001 + vec3(r * cos(a), r * sin(a), z)); }
+
+// прямой свет от ламп и вывесок
+vec3 direct(vec3 p, vec3 n) {
+  if (nLights == 0) return vec3(0);
+  float u = rnd(); int k = nLights - 1;
+  for (int i = 0; i < nLights; i++) if (u < texelFetch(lights, ivec2(i, 0), 0).w) { k = i; break; }
+  vec4 A = texelFetch(lights, ivec2(k, 0), 0), B = texelFetch(lights, ivec2(k, 1), 0);
+  vec3 E = texelFetch(lights, ivec2(k, 2), 0).rgb, a = A.xyz, b = B.xyz, s = b - a;
+  vec3 side = vec3(p.x < a.x ? -1. : p.x > b.x ? 1. : 0., p.y < a.y ? -1. : p.y > b.y ? 1. : 0., p.z < a.z ? -1. : p.z > b.z ? 1. : 0.);
+  vec3 ar = abs(side) * vec3(s.y * s.z, s.x * s.z, s.x * s.y);
+  float sum = ar.x + ar.y + ar.z, r = rnd() * sum;
+  if (sum <= 0.) return vec3(0);
+  vec3 f = r < ar.x ? vec3(1, 0, 0) : r < ar.x + ar.y ? vec3(0, 1, 0) : vec3(0, 0, 1);
+  vec3 q = a + s * vec3(rnd(), rnd(), rnd());
+  q = mix(q, mix(a, b, step(0., side)), f);
+  vec3 d = q - p; float L2 = dot(d, d), L = sqrt(L2); d /= L;
+  float c0 = dot(n, d), c1 = abs(dot(d, f));
+  if (c0 <= 0.) return vec3(0);
+  float t; vec3 nn; int m;
+  if (trace(p, d, t, nn, m) && t < L - .05) return vec3(0);
+  return E * c0 * c1 * sum / (max(L2, 1.) * 3.14159 * B.w);
+}
+
+void surface(vec3 p, vec3 n, inout vec3 alb, inout float rough, inout float f0, inout vec3 nn) {
+  vec2 u = p.xz;
+  if (n.y < .5 || p.y > 1.5) return;
+  float big = fbm(u * .035), fine = fbm(u * .45);
+  if (floorKind == 1) {                                      // бетонные плиты, лужи, потёртая разметка
+    vec2 w = vec2(u.x + .28 * u.y, u.y) + 1.2 * (vec2(ns(u * .11), ns(u * .11 + 9.)) - .5);
+    vec2 cell = vec2(30., 22.); w.x += 15. * mod(floor(w.y / cell.y), 2.);
+    vec2 id = floor(w / cell), e = abs(fract(w / cell) - .5) * cell;
+    float joint = max(smoothstep(.55, .15, cell.x * .5 - e.x), smoothstep(.55, .15, cell.y * .5 - e.y));
+    float crack = smoothstep(.012, .0, abs(fbm(u * .06 + id * 3.) - .5)) * step(.6, h2(id + 4.));
+    alb *= (.62 + .55 * h2(id)) * (.62 + .75 * fine) * (1. - .8 * joint) * (1. - .5 * crack);
+    float pud = smoothstep(.555, .6, fbm(u * vec2(.017, .026) + 5.7) + .05 * joint);
+    float damp = smoothstep(.38, .56, fbm(u * .03 + 1.3));
+    rough = mix(mix(.55, .2, damp * wet), .015, pud * wet);
+    f0 = mix(.035, .06, pud);
+    alb *= 1. - wet * max(.8 * pud, .35 * damp);
+    float a = mix(.05, .006, pud);
+    nn = normalize(n + a * vec3(ns(u * .9) - .5, 0, ns(u * .9 + 31.) - .5));
+  } else if (floorKind == 2) {                               // доски
+    float w = 9., row = floor(u.x / w), l = u.y / 70. + h2(vec2(row, 2.));
+    float ex = abs(fract(u.x / w) - .5) * w, ez = abs(fract(l) - .5) * 70.;
+    float joint = max(smoothstep(.3, .05, w * .5 - ex), smoothstep(.3, .05, 35. - ez));
+    float grain = fbm(vec2(u.x * 1.6 + row * 9., u.y * .07 + floor(l) * 5.));
+    alb *= (.7 + .5 * h2(vec2(row, floor(l)))) * (.6 + .8 * grain) * (1. - .75 * joint);
+    rough = .16 + .25 * grain; f0 = .045;
+  } else if (floorKind == 3) {                               // полированные плиты
+    vec2 cell = vec2(40.), e = abs(fract(u / cell) - .5) * cell, id = floor(u / cell);
+    float joint = max(smoothstep(.35, .1, 20. - e.x), smoothstep(.35, .1, 20. - e.y));
+    float vein = smoothstep(.03, .0, abs(fbm(u * .03 + id * 7.) - .5));
+    alb *= (.85 + .2 * h2(id)) * (.8 + .4 * fine) * (1. - .6 * joint) * (1. + .5 * vein);
+    rough = .05 + .12 * big + .3 * joint; f0 = .05;
+  }
+}
+
+void main() {
+  uvec2 px = uvec2(gl_FragCoord.xy);
+  S = px.x * 1973u + px.y * 9277u * 1031u + uint(frame) * 26699u + 1u; rnd(); S ^= uint(frame) * 2654435769u; rnd();
+  vec2 uv = vec2(gl_FragCoord.x, gl_FragCoord.y) + vec2(rnd(), rnd()) - .5;
+  vec3 rd = normalize(vec3((uv.x - res.x * .5) / focal, (uv.y - res.y * (1. - horizon)) / focal, 1.)), ro = cam;
+  vec3 L = vec3(0), T = vec3(1);
+  bool mirror = true;
+  float gone = 0.;
+  for (int b = 0; b < 7; b++) {
+    float t; vec3 n; int m;
+    bool hit = trace(ro, rd, t, n, m);
+    if (mirror) {                                            // дымка: даёт глубину
+      float d = hit ? gone + t : 1e5, k = hit ? 1. - exp(-hazeK * max(0., d - hazeFrom)) : 0.;
+      vec3 hz = haze * exp(-3. * max(rd.y, 0.));
+      L += T * hz * k; T *= 1. - k;
+    }
+    if (!hit) { L += T * min(sky(rd, mirror), vec3(4)); break; }
+    gone += t;
+    vec4 A = texelFetch(pal, ivec2(m, 0), 0), B = texelFetch(pal, ivec2(m, 1), 0);
+    vec3 p = ro + rd * t, alb = A.rgb;
+    if (A.w > 0.) { if (mirror || B.z < .5) { vec3 e = alb * A.w; float top = max(e.x, max(e.y, e.z)); L += T * e * min(1., 2.6 / top); } if (B.z > .5 || A.w > .8) break; }
+    float rough = B.x, metal = B.y, f0 = .04;
+    alb *= .93 + .14 * h3(floor(p - n * .02) + 3.);
+    vec3 nn = n;
+    if (B.w > .5) surface(p, n, alb, rough, f0, nn);
+    p += n * 8e-3;
+    float c = max(dot(-rd, nn), 0.), F = mix(f0 + (1. - f0) * pow(1. - c, 5.) * (1. - .8 * rough), 1., metal);
+    if (rnd() < F) {
+      vec3 r = reflect(rd, nn); float a = 6.2831853 * rnd(), z = 2. * rnd() - 1., q = sqrt(1. - z * z);
+      rd = normalize(r + rough * rough * 1.3 * vec3(q * cos(a), z, q * sin(a)));
+      if (dot(rd, n) <= 0.) rd = reflect(rd, n);
+      if (metal > 0.) T *= alb;
+      mirror = true;
+    } else {
+      T *= alb;
+      L += min(T * direct(p, n), vec3(b == 0 ? 40. : 5.));
+      rd = onb(n); mirror = false;
+    }
+    ro = p;
+    float s = max(T.x, max(T.y, T.z));
+    if (b > 2) { if (rnd() > s) break; T /= max(s, .05); }
+  }
+  o = vec4(any(isnan(L)) ? vec3(0) : min(L, vec3(60)), 1);
+}
+</script>
+<script>
+(async () => {
+  const say = (t) => fetch('/log', { method: 'POST', body: String(t) });
+  try {
+    const M = await (await fetch('/meta')).json();
+    const raw = new Uint8Array(await (await fetch('/vox')).arrayBuffer());
+    const [gx, gy, gz] = M.grid, [W, H] = M.size;
+    const cv = document.getElementById('c'); cv.width = 8; cv.height = 8;
+    const g = cv.getContext('webgl2', { powerPreference: 'high-performance' });
+    if (!g.getExtension('EXT_color_buffer_float') || !g.getExtension('EXT_float_blend')) throw 'no float buffers';
+    const sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s);
+      if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw g.getShaderInfoLog(s); return s; };
+    const P = g.createProgram();
+    g.attachShader(P, sh(g.VERTEX_SHADER, '#version 300 es\nvoid main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.;gl_Position=vec4(p,0,1);}'));
+    g.attachShader(P, sh(g.FRAGMENT_SHADER, document.getElementById('fs').textContent.trim()));
+    g.linkProgram(P); if (!g.getProgramParameter(P, g.LINK_STATUS)) throw g.getProgramInfoLog(P);
+    g.useProgram(P);
+    const U = (n) => g.getUniformLocation(P, n);
+    let unit = 0;
+    const near = (T) => { for (const k of [g.TEXTURE_MIN_FILTER, g.TEXTURE_MAG_FILTER]) g.texParameteri(T, k, g.NEAREST); };
+    const t3 = (name, x, y, z, data) => { g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_3D, g.createTexture()); near(g.TEXTURE_3D);
+      g.pixelStorei(g.UNPACK_ALIGNMENT, 1); g.texStorage3D(g.TEXTURE_3D, 1, g.R8UI, x, y, z);
+      for (let k = 0; k < z; k += 32) { const d = Math.min(32, z - k); g.texSubImage3D(g.TEXTURE_3D, 0, 0, 0, k, x, y, d, g.RED_INTEGER, g.UNSIGNED_BYTE, data.subarray(k * x * y, (k + d) * x * y)); }
+      g.uniform1i(U(name), unit++); };
+    const t2 = (name, w, h, data) => { g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, g.createTexture()); near(g.TEXTURE_2D);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32F, w, h, 0, g.RGBA, g.FLOAT, new Float32Array(data)); g.uniform1i(U(name), unit++); };
+    t3('vox', gx, gy, gz, raw.subarray(0, gx * gy * gz));
+    t3('occ', gx / 8, gy / 8, gz / 8, raw.subarray(gx * gy * gz));
+    t2('pal', 256, 2, M.palette);
+    const n = M.lights.length / 12; t2('lights', Math.max(n, 1), 3, n ? M.lights : new Array(12).fill(0));
+    g.uniform1i(U('nLights'), n); g.uniform3f(U('G'), gx, gy, gz); g.uniform2f(U('res'), W, H); g.uniform1i(U('floorKind'), M.floorKind);
+    for (const [k, v] of Object.entries(M.uniforms)) Array.isArray(v) ? g.uniform3f(U(k), ...v) : g.uniform1f(U(k), v);
+    g.activeTexture(g.TEXTURE0 + unit);
+    const out = g.createTexture(); g.bindTexture(g.TEXTURE_2D, out); g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA32F, W, H);
+    const fb = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, fb);
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, out, 0);
+    g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT);
+    g.viewport(0, 0, W, H); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE); g.enable(g.SCISSOR_TEST);
+    const tile = 256, one = new Float32Array(4), t0 = performance.now();
+    for (let f = 0; f < M.spp; f++) {
+      g.uniform1i(U('frame'), f + (M.start || 0));
+      for (let y = 0; y < H; y += tile) for (let x = 0; x < W; x += tile) { g.scissor(x, y, tile, tile); g.drawArrays(g.TRIANGLE_STRIP, 0, 3); g.flush(); }
+      g.readPixels(0, 0, 1, 1, g.RGBA, g.FLOAT, one);       // дождаться видеокарты
+      if (f % 50 === 49) await say(`${f + 1}/${M.spp}, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+      else await new Promise((r) => setTimeout(r));
+    }
+    const px = new Float32Array(W * H * 4); g.readPixels(0, 0, W, H, g.RGBA, g.FLOAT, px);
+    if (g.isContextLost()) throw 'context lost';
+    await fetch('/done', { method: 'POST', body: px });
+  } catch (e) { await say('ERROR ' + (e.stack || e)); }
+})();
+</script>

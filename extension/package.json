@@ -1,0 +1,47 @@
+{
+  "name": "handy",
+  "displayName": "Handy",
+  "description": "A tiny foreman who lives in your side bar and shows what Claude Code is doing: working, waiting for you, or done.",
+  "version": "0.3.2",
+  "publisher": "handy-dev",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "repository": { "type": "git", "url": "https://github.com/Iroh2000/handy.git" },
+  "bugs": { "url": "https://github.com/Iroh2000/handy/issues" },
+  "icon": "media/icon.png",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Visualization", "Other"],
+  "keywords": ["claude code", "agent", "status", "notification", "companion"],
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": true
+  },
+  "activationEvents": ["onStartupFinished"],
+  "main": "./src/extension.js",
+  "scripts": { "vscode:uninstall": "node ./src/uninstall.js" },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "handy", "title": "Handy", "icon": "media/icon.svg" }]
+    },
+    "views": {
+      "handy": [{ "type": "webview", "id": "handy.view", "name": "Handy", "icon": "media/icon.svg" }]
+    },
+    "commands": [
+      { "command": "handy.connect", "title": "Connect to Claude Code", "category": "Handy" },
+      { "command": "handy.disconnect", "title": "Disconnect from Claude Code", "category": "Handy" },
+      { "command": "handy.nextBackground", "title": "Next Background", "category": "Handy" }
+    ],
+    "configuration": {
+      "title": "Handy",
+      "properties": {
+        "handy.background": {
+          "type": "string",
+          "enum": ["site", "office", "home"],
+          "enumDescriptions": ["Construction site in a neon city", "Design office at sunset", "Cozy home with a fireplace"],
+          "default": "site",
+          "description": "Where Handy works."
+        }
+      }
+    }
+  }
+}

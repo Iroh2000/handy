@@ -1,0 +1,4 @@
+__pycache__/
+build/
+*.vsix
+node_modules/
